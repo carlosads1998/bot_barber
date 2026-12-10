@@ -12,6 +12,7 @@ from pydantic import BaseModel
 app = FastAPI()
 
 # ================= CONFIGURAÇÕES =================
+NOME_BARBEARIA = "Guedes Barber"
 VERIFY_TOKEN = "barber_bot_token_123"
 DEFAULT_WHATSAPP_TOKEN = "COLE_SEU_TOKEN_AQUI"
 DEFAULT_PHONE_NUMBER_ID = "1461773420362430"
@@ -31,9 +32,9 @@ GRADE_HORARIOS = [
 ]
 
 SERVICOS = {
-    "srv_barba": {"nome": "Barba", "preco": 30, "duracao": 15},
-    "srv_cabelo": {"nome": "Cabelo", "preco": 40, "duracao": 30},
-    "srv_combo": {"nome": "Cabelo + Barba", "preco": 65, "duracao": 50},
+    "srv_corte": {"nome": "Corte", "preco": 40, "duracao": 30},
+    "srv_barba": {"nome": "Barba", "preco": 40, "duracao": 15},
+    "srv_combo": {"nome": "Corte + Barba", "preco": 70, "duracao": 50},
 }
 
 DIAS_SEMANA_PT = ["Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo"]
@@ -193,8 +194,9 @@ def gerar_link_google_agenda(ag: dict) -> str:
     data_limpa = ag["data"].replace("-", "")
     ini_limpo = ag["inicio"].replace(":", "") + "00"
     fim_limpo = ag["fim"].replace(":", "") + "00"
-    titulo = quote(f"💈 {ag['servico']} - {ag['cliente_nome']}")
+    titulo = quote(f"💈 {ag['servico']} - {ag['cliente_nome']} ({NOME_BARBEARIA})")
     detalhes = quote(
+        f"Barbearia: {NOME_BARBEARIA}\n"
         f"Cliente: {ag['cliente_nome']} (+{ag['cliente']})\n"
         f"Serviço: {ag['servico']} (R$ {ag['preco']},00)\n"
         f"Duração: {ag['duracao']} min"
@@ -219,8 +221,9 @@ def criar_evento_google_calendar_api(ag: dict) -> str | None:
         )
         service = build("calendar", "v3", credentials=creds)
         evento = {
-            "summary": f"💈 {ag['servico']} - {ag['cliente_nome']}",
+            "summary": f"💈 {ag['servico']} - {ag['cliente_nome']} ({NOME_BARBEARIA})",
             "description": (
+                f"Barbearia: {NOME_BARBEARIA}\n"
                 f"Cliente: {ag['cliente_nome']} (+{ag['cliente']})\n"
                 f"Serviço: {ag['servico']} (R$ {ag['preco']},00)\n"
                 f"Duração: {ag['duracao']} min"
@@ -384,16 +387,16 @@ def tela_escolher_servico(sender: str, nome: str) -> dict:
     chave_sessao = normalizar_numero_br(sender)
     user_sessions[chave_sessao] = {"step": "escolhendo_servico"}
     menu_servicos = [
-        ("srv_barba", "Barba - R$ 30"),
-        ("srv_cabelo", "Cabelo - R$ 40"),
-        ("srv_combo", "Cabelo+Barba R$65"),
+        ("srv_corte", "Corte - R$ 40"),
+        ("srv_barba", "Barba - R$ 40"),
+        ("srv_combo", "Corte + Barba R$ 70"),
     ]
     texto = (
-        f"Olá, *{nome}*! Bem-vindo à Barbearia 💈\n"
+        f"Olá, *{nome}*! Bem-vindo à *{NOME_BARBEARIA}* 💈\n"
         f"Escolha o serviço desejado:\n"
-        f"• *Barba:* R$ 30 (15 min)\n"
-        f"• *Cabelo:* R$ 40 (30 min)\n"
-        f"• *Cabelo + Barba:* R$ 65 (50 min)\n\n"
+        f"• *Corte:* R$ 40,00 (30 min)\n"
+        f"• *Barba:* R$ 40,00 (15 min)\n"
+        f"• *Corte + Barba:* R$ 70,00 (50 min)\n\n"
         f"_(Para desmarcar um horário, envie *cancelar*)_"
     )
     return build_buttons(sender, texto, menu_servicos)
@@ -479,7 +482,7 @@ def processar_mensagem(sender: str, raw_input: str) -> tuple[dict, dict | None]:
             }
             return build_buttons(
                 sender,
-                f"Encontrei seu agendamento:\n"
+                f"Encontrei seu agendamento na *{NOME_BARBEARIA}*:\n"
                 f"• *Serviço:* {ag['servico']}\n"
                 f"• *Data/Hora:* {ag['data_formatada']} às {ag['inicio']}\n\n"
                 f"Deseja cancelar este horário?",
@@ -509,7 +512,7 @@ def processar_mensagem(sender: str, raw_input: str) -> tuple[dict, dict | None]:
 
             msg_barbeiro = build_text(
                 TELEFONE_BARBEIRO,
-                f"❌ *Agendamento cancelado pelo cliente!*\n\n"
+                f"❌ *Agendamento cancelado na {NOME_BARBEARIA}!*\n\n"
                 f"• *Cliente:* {removido['cliente_nome']} (+{removido['cliente']})\n"
                 f"• *Serviço:* {removido['servico']}\n"
                 f"• *Horário liberado:* {removido['data_formatada']} de {removido['inicio']} às {removido['fim']}",
@@ -533,7 +536,7 @@ def processar_mensagem(sender: str, raw_input: str) -> tuple[dict, dict | None]:
         if removido:
             msg_barbeiro = build_text(
                 TELEFONE_BARBEIRO,
-                f"❌ *Agendamento cancelado pelo cliente!*\n\n"
+                f"❌ *Agendamento cancelado na {NOME_BARBEARIA}!*\n\n"
                 f"• *Cliente:* {removido['cliente_nome']} (+{removido['cliente']})\n"
                 f"• *Serviço:* {removido['servico']}\n"
                 f"• *Horário liberado:* {removido['data_formatada']} de {removido['inicio']} às {removido['fim']}",
@@ -547,7 +550,7 @@ def processar_mensagem(sender: str, raw_input: str) -> tuple[dict, dict | None]:
     if user_input in ["oi", "olá", "ola", "agendar", "menu", "início", "inicio"]:
         if not nome_salvo:
             user_sessions[chave_sessao] = {"step": "pedindo_nome"}
-            return build_text(sender, "Olá! Bem-vindo à Barbearia 💈\nPara começarmos, qual é o seu *nome*?"), None
+            return build_text(sender, f"Olá! Bem-vindo à *{NOME_BARBEARIA}* 💈\nPara começarmos, qual é o seu *nome*?"), None
         return tela_escolher_servico(sender, nome_salvo), None
 
     # 3. Captura do nome do cliente
@@ -564,7 +567,7 @@ def processar_mensagem(sender: str, raw_input: str) -> tuple[dict, dict | None]:
 
     # 5. Escolha da data
     if session["step"] == "escolhendo_data":
-        srv_id = session.get("servico_id", "srv_cabelo")
+        srv_id = session.get("servico_id", "srv_corte")
         data_escolhida = interpretar_data(user_input)
         if not data_escolhida:
             return build_text(
@@ -575,7 +578,7 @@ def processar_mensagem(sender: str, raw_input: str) -> tuple[dict, dict | None]:
 
     # 6. Escolha do horário e fechamento
     if session["step"] == "escolhendo_horario":
-        srv_id = session.get("servico_id", "srv_cabelo")
+        srv_id = session.get("servico_id", "srv_corte")
         data_str = session.get("data", date.today().isoformat())
         srv = SERVICOS[srv_id]
         livres = horarios_livres_para_servico(srv["duracao"], data_str)
@@ -595,7 +598,7 @@ def processar_mensagem(sender: str, raw_input: str) -> tuple[dict, dict | None]:
 
             msg_cliente = build_text(
                 sender,
-                f"✅ *Agendamento confirmado, {nome_cliente}!*\n\n"
+                f"✅ *Agendamento confirmado na {NOME_BARBEARIA}, {nome_cliente}!*\n\n"
                 f"• *Serviço:* {ag['servico']} (R$ {ag['preco']},00)\n"
                 f"• *Data:* {ag['data_formatada']}\n"
                 f"• *Horário:* {ag['inicio']} às {ag['fim']} ({ag['duracao']} min)\n\n"
@@ -604,7 +607,7 @@ def processar_mensagem(sender: str, raw_input: str) -> tuple[dict, dict | None]:
 
             msg_barbeiro = build_text(
                 TELEFONE_BARBEIRO,
-                f"📅 *Novo agendamento na Barbearia!*\n\n"
+                f"📅 *Novo agendamento na {NOME_BARBEARIA}!*\n\n"
                 f"• *Cliente:* {ag['cliente_nome']} (+{ag['cliente']})\n"
                 f"• *Serviço:* {ag['servico']} (R$ {ag['preco']},00)\n"
                 f"• *Data:* {ag['data_formatada']}\n"
@@ -624,7 +627,7 @@ def processar_mensagem(sender: str, raw_input: str) -> tuple[dict, dict | None]:
     # Fallback inicial
     if not nome_salvo:
         user_sessions[chave_sessao] = {"step": "pedindo_nome"}
-        return build_text(sender, "Olá! Bem-vindo à Barbearia 💈\nQual é o seu *nome*?"), None
+        return build_text(sender, f"Olá! Bem-vindo à *{NOME_BARBEARIA}* 💈\nQual é o seu *nome*?"), None
     return tela_escolher_servico(sender, nome_salvo), None
 
 
@@ -654,7 +657,6 @@ async def receive_message(request: Request):
             return {"status": "ignored"}
         entry = changes[0].get("value") or {}
 
-        # Exibe no terminal se a Meta entregou ou bloqueou a mensagem (ex: erro 131031)
         statuses = entry.get("statuses") or []
         if statuses:
             print("Status de entrega WhatsApp:", json.dumps(statuses[0], ensure_ascii=False))
@@ -706,13 +708,13 @@ async def baixar_ics(evento_id: str):
     conteudo_ics = (
         "BEGIN:VCALENDAR\r\n"
         "VERSION:2.0\r\n"
-        "PRODID:-//Barbearia Bot//Agenda//PT-BR\r\n"
+        f"PRODID:-//{NOME_BARBEARIA}//Agenda//PT-BR\r\n"
         "BEGIN:VEVENT\r\n"
-        f"UID:{ag['id']}@barbeariabot\r\n"
+        f"UID:{ag['id']}@guedesbarber\r\n"
         f"DTSTAMP:{datetime.utcnow().strftime('%Y%m%dT%H%M%SZ')}\r\n"
         f"DTSTART:{dt_ini}\r\n"
         f"DTEND:{dt_fim}\r\n"
-        f"SUMMARY:💈 {ag['servico']} - {ag['cliente_nome']}\r\n"
+        f"SUMMARY:💈 {ag['servico']} - {ag['cliente_nome']} ({NOME_BARBEARIA})\r\n"
         f"DESCRIPTION:Cliente: {ag['cliente_nome']} (+{ag['cliente']}) | Valor: R$ {ag['preco']},00\r\n"
         "END:VEVENT\r\n"
         "END:VCALENDAR\r\n"
@@ -749,9 +751,9 @@ async def ver_agenda_barbeiro():
     return f"""
     <!DOCTYPE html>
     <html lang="pt-BR">
-    <head><meta charset="UTF-8"><title>Agenda do Barbeiro</title></head>
+    <head><meta charset="UTF-8"><title>Agenda - {NOME_BARBEARIA}</title></head>
     <body style="font-family:Arial,sans-serif; background:#f4f4f4; padding:20px; max-width:600px; margin:auto;">
-        <h2>💈 Agenda do Barbeiro</h2>
+        <h2>💈 Agenda — {NOME_BARBEARIA}</h2>
         <p><a href="/chat">← Voltar para o Simulador de Atendimento</a></p>
         {itens_html}
     </body>
@@ -777,35 +779,35 @@ async def simular_conversa(dados: SimularEntrada):
 
 @app.get("/chat", response_class=HTMLResponse)
 async def chat_visual():
-    return """
+    return f"""
     <!DOCTYPE html>
     <html lang="pt-BR">
     <head>
         <meta charset="UTF-8">
-        <title>Simulador - Barbearia Bot</title>
+        <title>Simulador - {NOME_BARBEARIA}</title>
         <style>
-            body { font-family: Arial, sans-serif; background: #ece5dd; display: flex; justify-content: center; padding: 20px; }
-            .box { width: 450px; background: #fff; border-radius: 10px; overflow: hidden; box-shadow: 0 2px 10px rgba(0,0,0,.15); }
-            .top { background: #075e54; color: #fff; padding: 14px; font-weight: bold; display: flex; justify-content: space-between; align-items: center; }
-            .top a { color: #dcf8c6; font-size: 12px; text-decoration: none; }
-            .bar-cliente { background: #f0f2f5; padding: 8px 12px; font-size: 12px; border-bottom: 1px solid #ddd; display: flex; gap: 6px; align-items: center; }
-            .bar-cliente input { flex: 1; padding: 4px 8px; border: 1px solid #ccc; border-radius: 4px; font-size: 12px; }
-            #msgs { height: 420px; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 8px; background: #efeae2; }
-            .user { align-self: flex-end; background: #dcf8c6; padding: 8px 12px; border-radius: 8px; max-width: 80%; }
-            .bot { align-self: flex-start; background: #fff; padding: 8px 12px; border-radius: 8px; max-width: 85%; white-space: pre-wrap; box-shadow: 0 1px 2px rgba(0,0,0,.1); }
-            .barber-alert { align-self: center; background: #fff3cd; border: 1px solid #ffeeba; color: #856404; padding: 8px 12px; border-radius: 8px; font-size: 12px; width: 92%; white-space: pre-wrap; }
-            .btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-            .btn-opt { background: #fff; border: 1px solid #128c7e; color: #128c7e; padding: 5px 10px; border-radius: 15px; cursor: pointer; font-size: 13px; }
-            .btn-opt:hover { background: #128c7e; color: #fff; }
-            .form { display: flex; border-top: 1px solid #ddd; }
-            input.msg-in { flex: 1; border: none; padding: 12px; outline: none; }
-            button.send { background: #128c7e; color: #fff; border: none; padding: 0 18px; cursor: pointer; font-weight: bold; }
+            body {{ font-family: Arial, sans-serif; background: #ece5dd; display: flex; justify-content: center; padding: 20px; }}
+            .box {{ width: 450px; background: #fff; border-radius: 10px; overflow: hidden; box-shadow: 0 2px 10px rgba(0,0,0,.15); }}
+            .top {{ background: #075e54; color: #fff; padding: 14px; font-weight: bold; display: flex; justify-content: space-between; align-items: center; }}
+            .top a {{ color: #dcf8c6; font-size: 12px; text-decoration: none; }}
+            .bar-cliente {{ background: #f0f2f5; padding: 8px 12px; font-size: 12px; border-bottom: 1px solid #ddd; display: flex; gap: 6px; align-items: center; }}
+            .bar-cliente input {{ flex: 1; padding: 4px 8px; border: 1px solid #ccc; border-radius: 4px; font-size: 12px; }}
+            #msgs {{ height: 420px; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 8px; background: #efeae2; }}
+            .user {{ align-self: flex-end; background: #dcf8c6; padding: 8px 12px; border-radius: 8px; max-width: 80%; }}
+            .bot {{ align-self: flex-start; background: #fff; padding: 8px 12px; border-radius: 8px; max-width: 85%; white-space: pre-wrap; box-shadow: 0 1px 2px rgba(0,0,0,.1); }}
+            .barber-alert {{ align-self: center; background: #fff3cd; border: 1px solid #ffeeba; color: #856404; padding: 8px 12px; border-radius: 8px; font-size: 12px; width: 92%; white-space: pre-wrap; }}
+            .btns {{ display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }}
+            .btn-opt {{ background: #fff; border: 1px solid #128c7e; color: #128c7e; padding: 5px 10px; border-radius: 15px; cursor: pointer; font-size: 13px; }}
+            .btn-opt:hover {{ background: #128c7e; color: #fff; }}
+            .form {{ display: flex; border-top: 1px solid #ddd; }}
+            input.msg-in {{ flex: 1; border: none; padding: 12px; outline: none; }}
+            button.send {{ background: #128c7e; color: #fff; border: none; padding: 0 18px; cursor: pointer; font-weight: bold; }}
         </style>
     </head>
     <body>
         <div class="box">
             <div class="top">
-                <span>💈 Barbearia Bot</span>
+                <span>💈 {NOME_BARBEARIA}</span>
                 <a href="/agenda" target="_blank">📅 Ver Agenda do Barbeiro</a>
             </div>
             <div class="bar-cliente">
@@ -819,7 +821,7 @@ async def chat_visual():
             </div>
         </div>
         <script>
-            async function enviar(textoForcado, labelExibicao) {
+            async function enviar(textoForcado, labelExibicao) {{
                 const input = document.getElementById('txt');
                 const tel = document.getElementById('tel').value.trim() || "5584992359188";
                 const texto = textoForcado || input.value.trim();
@@ -827,28 +829,28 @@ async def chat_visual():
                 addMsg(labelExibicao || texto, 'user');
                 input.value = '';
 
-                const res = await fetch('/simular', {
+                const res = await fetch('/simular', {{
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ telefone: tel, mensagem: texto })
-                });
+                    headers: {{ 'Content-Type': 'application/json' }},
+                    body: JSON.stringify({{ telefone: tel, mensagem: texto }})
+                }});
                 const data = await res.json();
                 renderBot(data.resposta_bot);
-                if (data.notificacao_barbeiro) {
+                if (data.notificacao_barbeiro) {{
                     renderBarbeiro(data.notificacao_barbeiro);
-                }
-            }
+                }}
+            }}
 
-            function addMsg(texto, cls) {
+            function addMsg(texto, cls) {{
                 const div = document.createElement('div');
                 div.className = cls;
                 div.textContent = texto;
                 const box = document.getElementById('msgs');
                 box.appendChild(div);
                 box.scrollTop = box.scrollHeight;
-            }
+            }}
 
-            function renderBarbeiro(resp) {
+            function renderBarbeiro(resp) {{
                 const texto = resp?.text?.body || "";
                 const div = document.createElement('div');
                 div.className = 'barber-alert';
@@ -856,10 +858,10 @@ async def chat_visual():
                 const box = document.getElementById('msgs');
                 box.appendChild(div);
                 box.scrollTop = box.scrollHeight;
-            }
+            }}
 
-            function renderBot(resp) {
-                if (typeof resp === 'string') { addMsg(resp, 'bot'); return; }
+            function renderBot(resp) {{
+                if (typeof resp === 'string') {{ addMsg(resp, 'bot'); return; }}
                 const texto = resp?.interactive?.body?.text || resp?.text?.body || JSON.stringify(resp, null, 2);
                 const div = document.createElement('div');
                 div.className = 'bot';
@@ -869,32 +871,31 @@ async def chat_visual():
                 const secoes = resp?.interactive?.action?.sections || [];
                 const linhasLista = secoes.flatMap(s => s.rows || []);
 
-                if (botoes.length || linhasLista.length) {
+                if (botoes.length || linhasLista.length) {{
                     const wrap = document.createElement('div');
                     wrap.className = 'btns';
-                    botoes.forEach(b => {
+                    botoes.forEach(b => {{
                         const btn = document.createElement('button');
                         btn.className = 'btn-opt';
                         btn.textContent = b.reply.title;
                         btn.onclick = () => enviar(b.reply.id, b.reply.title);
                         wrap.appendChild(btn);
-                    });
-                    linhasLista.forEach(r => {
+                    }});
+                    linhasLista.forEach(r => {{
                         const btn = document.createElement('button');
                         btn.className = 'btn-opt';
                         btn.textContent = r.title;
                         btn.title = r.description || "";
                         btn.onclick = () => enviar(r.id, r.title);
                         wrap.appendChild(btn);
-                    });
+                    }});
                     div.appendChild(wrap);
-                }
+                }}
                 const box = document.getElementById('msgs');
                 box.appendChild(div);
                 box.scrollTop = box.scrollHeight;
-            }
+            }}
         </script>
     </body>
     </html>
     """
-
