@@ -3,6 +3,7 @@ import re
 import json
 import uuid
 from datetime import datetime, date, timedelta
+from zoneinfo import ZoneInfo
 from urllib.parse import quote
 import httpx
 from fastapi import FastAPI, Request, Response, HTTPException
@@ -21,6 +22,7 @@ TELEFONE_BARBEIRO = "5584992359188"
 GOOGLE_CALENDAR_CREDENTIALS = os.getenv("GOOGLE_CALENDAR_CREDENTIALS", "google_credentials.json")
 GOOGLE_CALENDAR_ID = os.getenv("GOOGLE_CALENDAR_ID", "primary")
 TIMEZONE = "America/Fortaleza"
+FUSO_BR = ZoneInfo(TIMEZONE)
 
 ARQUIVO_AGENDA = "agenda_barbeiro.json"
 ARQUIVO_CLIENTES = "clientes_barbearia.json"
@@ -47,6 +49,15 @@ MAPA_DIAS_TEXTO = {
     "sabado": 5, "sábado": 5, "sab": 5,
     "domingo": 6, "dom": 6,
 }
+
+
+# ================= HELPERS DE FUSO HORÁRIO =================
+def agora_br() -> datetime:
+    return datetime.now(FUSO_BR)
+
+
+def hoje_br() -> date:
+    return agora_br().date()
 
 
 # ================= PERSISTÊNCIA JSON =================
@@ -95,7 +106,7 @@ def de_minutos(total: int) -> str:
 
 def formatar_data_br(data_iso: str) -> str:
     dt = date.fromisoformat(data_iso)
-    hoje = date.today()
+    hoje = hoje_br()
     if dt == hoje:
         return f"Hoje ({dt.strftime('%d/%m')})"
     if dt == hoje + timedelta(days=1):
@@ -105,7 +116,7 @@ def formatar_data_br(data_iso: str) -> str:
 
 def interpretar_data(texto: str) -> str | None:
     limpo = texto.strip().lower()
-    hoje = date.today()
+    hoje = hoje_br()
 
     if limpo in ["dt_hoje", "hoje"]:
         return hoje.isoformat()
@@ -162,8 +173,9 @@ def normalizar_horario(texto: str) -> str | None:
 
 
 def horarios_livres_para_servico(duracao_min: int, data_str: str) -> list[str]:
-    hoje_str = date.today().isoformat()
-    agora_min = datetime.now().hour * 60 + datetime.now().minute + 15
+    agora = agora_br()
+    hoje_str = agora.date().isoformat()
+    agora_min = agora.hour * 60 + agora.minute + 15
 
     agendamentos = [a for a in ler_json(ARQUIVO_AGENDA, []) if a.get("data") == data_str]
 
@@ -354,8 +366,9 @@ def registrar_agendamento(cliente: str, cliente_nome: str, servico_info: dict, d
 
 def buscar_agendamentos_futuros_cliente(cliente: str) -> list[dict]:
     tel_norm = normalizar_numero_br(cliente)
-    hoje_str = date.today().isoformat()
-    agora_min = datetime.now().hour * 60 + datetime.now().minute
+    agora = agora_br()
+    hoje_str = agora.date().isoformat()
+    agora_min = agora.hour * 60 + agora.minute
 
     ativos = []
     for ag in ler_json(ARQUIVO_AGENDA, []):
@@ -406,7 +419,7 @@ def tela_escolher_data(sender: str, srv_id: str) -> dict:
     chave_sessao = normalizar_numero_br(sender)
     srv = SERVICOS[srv_id]
     user_sessions[chave_sessao] = {"step": "escolhendo_data", "servico_id": srv_id}
-    hoje = date.today()
+    hoje = hoje_br()
     amanha = hoje + timedelta(days=1)
     depois = hoje + timedelta(days=2)
 
@@ -579,7 +592,7 @@ def processar_mensagem(sender: str, raw_input: str) -> tuple[dict, dict | None]:
     # 6. Escolha do horário e fechamento
     if session["step"] == "escolhendo_horario":
         srv_id = session.get("servico_id", "srv_corte")
-        data_str = session.get("data", date.today().isoformat())
+        data_str = session.get("data", hoje_br().isoformat())
         srv = SERVICOS[srv_id]
         livres = horarios_livres_para_servico(srv["duracao"], data_str)
 
@@ -711,7 +724,7 @@ async def baixar_ics(evento_id: str):
         f"PRODID:-//{NOME_BARBEARIA}//Agenda//PT-BR\r\n"
         "BEGIN:VEVENT\r\n"
         f"UID:{ag['id']}@guedesbarber\r\n"
-        f"DTSTAMP:{datetime.utcnow().strftime('%Y%m%dT%H%M%SZ')}\r\n"
+        f"DTSTAMP:{datetime.now(ZoneInfo('UTC')).strftime('%Y%m%dT%H%M%SZ')}\r\n"
         f"DTSTART:{dt_ini}\r\n"
         f"DTEND:{dt_fim}\r\n"
         f"SUMMARY:💈 {ag['servico']} - {ag['cliente_nome']} ({NOME_BARBEARIA})\r\n"
