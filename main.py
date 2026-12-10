@@ -28,10 +28,14 @@ ARQUIVO_AGENDA = "agenda_barbeiro.json"
 ARQUIVO_CLIENTES = "clientes_barbearia.json"
 user_sessions = {}
 
-GRADE_HORARIOS = [
+GRADE_SEMANA = [
     "09:00", "09:30", "10:00", "10:30", "11:00", "11:30",
     "14:00", "14:30", "15:00", "15:30", "16:00", "16:30", "17:00"
 ]
+GRADE_SABADO = [
+    "09:00", "09:30", "10:00", "10:30", "11:00", "11:30"
+]
+FECHAMENTO_SABADO_MIN = 12 * 60  # 12:00
 
 SERVICOS = {
     "srv_corte": {"nome": "Corte", "preco": 40, "duracao": 30},
@@ -114,45 +118,58 @@ def formatar_data_br(data_iso: str) -> str:
     return f"{DIAS_SEMANA_PT[dt.weekday()]} ({dt.strftime('%d/%m')})"
 
 
-def interpretar_data(texto: str) -> str | None:
+def interpretar_data(texto: str) -> tuple[str | None, str | None]:
+    """Retorna (data_iso, mensagem_erro)."""
     limpo = texto.strip().lower()
     hoje = hoje_br()
+    dt_escolhida = None
 
     if limpo in ["dt_hoje", "hoje"]:
-        return hoje.isoformat()
-    if limpo in ["dt_amanha", "amanha", "amanhã"]:
-        return (hoje + timedelta(days=1)).isoformat()
-    if limpo.startswith("dt_") and len(limpo) == 13:
+        dt_escolhida = hoje
+    elif limpo in ["dt_amanha", "amanha", "amanhã"]:
+        dt_escolhida = hoje + timedelta(days=1)
+    elif limpo.startswith("dt_") and len(limpo) == 13:
         try:
             dt = date.fromisoformat(limpo[3:])
             if dt >= hoje:
-                return dt.isoformat()
+                dt_escolhida = dt
         except ValueError:
-            return None
+            return None, None
+    else:
+        for palavra, idx_semana in MAPA_DIAS_TEXTO.items():
+            if palavra in limpo:
+                dias_frente = (idx_semana - hoje.weekday()) % 7
+                if dias_frente == 0:
+                    dias_frente = 7
+                dt_escolhida = hoje + timedelta(days=dias_frente)
+                break
 
-    for palavra, idx_semana in MAPA_DIAS_TEXTO.items():
-        if palavra in limpo:
-            dias_frente = (idx_semana - hoje.weekday()) % 7
-            if dias_frente == 0:
-                dias_frente = 7
-            return (hoje + timedelta(days=dias_frente)).isoformat()
+        if dt_escolhida is None:
+            m = re.search(r"\b(\d{1,2})/(\d{1,2})(?:/(\d{2,4}))?\b", limpo)
+            if m:
+                dia, mes = int(m.group(1)), int(m.group(2))
+                ano = int(m.group(3)) if m.group(3) else hoje.year
+                if ano < 100:
+                    ano += 2000
+                try:
+                    dt = date(ano, mes, dia)
+                    if dt < hoje and not m.group(3):
+                        dt = date(ano + 1, mes, dia)
+                    if dt >= hoje:
+                        dt_escolhida = dt
+                except ValueError:
+                    return None, None
 
-    m = re.search(r"\b(\d{1,2})/(\d{1,2})(?:/(\d{2,4}))?\b", limpo)
-    if m:
-        dia, mes = int(m.group(1)), int(m.group(2))
-        ano = int(m.group(3)) if m.group(3) else hoje.year
-        if ano < 100:
-            ano += 2000
-        try:
-            dt = date(ano, mes, dia)
-            if dt < hoje and not m.group(3):
-                dt = date(ano + 1, mes, dia)
-            if dt >= hoje:
-                return dt.isoformat()
-        except ValueError:
-            return None
+    if dt_escolhida is None:
+        return None, None
 
-    return None
+    if dt_escolhida.weekday() == 6:
+        return None, (
+            f"Aos *domingos* a *{NOME_BARBEARIA}* não funciona. 💈\n"
+            f"Escolha um dos botões acima ou digite outra data (ex: *segunda* ou *15/12*)."
+        )
+
+    return dt_escolhida.isoformat(), None
 
 
 def normalizar_horario(texto: str) -> str | None:
@@ -173,6 +190,14 @@ def normalizar_horario(texto: str) -> str | None:
 
 
 def horarios_livres_para_servico(duracao_min: int, data_str: str) -> list[str]:
+    dt = date.fromisoformat(data_str)
+    dia_semana = dt.weekday()
+
+    if dia_semana == 6:  # Domingo fechado
+        return []
+
+    grade = GRADE_SABADO if dia_semana == 5 else GRADE_SEMANA
+
     agora = agora_br()
     hoje_str = agora.date().isoformat()
     agora_min = agora.hour * 60 + agora.minute + 15
@@ -180,9 +205,12 @@ def horarios_livres_para_servico(duracao_min: int, data_str: str) -> list[str]:
     agendamentos = [a for a in ler_json(ARQUIVO_AGENDA, []) if a.get("data") == data_str]
 
     livres = []
-    for inicio_str in GRADE_HORARIOS:
+    for inicio_str in grade:
         ini = para_minutos(inicio_str)
         fim = ini + duracao_min
+
+        if dia_semana == 5 and fim > FECHAMENTO_SABADO_MIN:
+            continue
 
         if data_str == hoje_str and ini <= agora_min:
             continue
@@ -410,6 +438,7 @@ def tela_escolher_servico(sender: str, nome: str) -> dict:
         f"• *Corte:* R$ 40,00 (30 min)\n"
         f"• *Barba:* R$ 40,00 (15 min)\n"
         f"• *Corte + Barba:* R$ 70,00 (50 min)\n\n"
+        f"_(Seg a Sex: 09h–17h • Sáb: 09h–12h • Dom: Fechado)_\n"
         f"_(Para desmarcar um horário, envie *cancelar*)_"
     )
     return build_buttons(sender, texto, menu_servicos)
@@ -419,14 +448,17 @@ def tela_escolher_data(sender: str, srv_id: str) -> dict:
     chave_sessao = normalizar_numero_br(sender)
     srv = SERVICOS[srv_id]
     user_sessions[chave_sessao] = {"step": "escolhendo_data", "servico_id": srv_id}
-    hoje = hoje_br()
-    amanha = hoje + timedelta(days=1)
-    depois = hoje + timedelta(days=2)
+
+    dias_validos = []
+    candidato = hoje_br()
+    while len(dias_validos) < 3:
+        if candidato.weekday() != 6:  # Pula domingos
+            dias_validos.append(candidato)
+        candidato += timedelta(days=1)
 
     botoes_dias = [
-        (f"dt_{hoje.isoformat()}", f"Hoje ({hoje.strftime('%d/%m')})"),
-        (f"dt_{amanha.isoformat()}", f"Amanhã ({amanha.strftime('%d/%m')})"),
-        (f"dt_{depois.isoformat()}", f"{DIAS_SEMANA_PT[depois.weekday()]} ({depois.strftime('%d/%m')})"),
+        (f"dt_{d.isoformat()}", formatar_data_br(d.isoformat()))
+        for d in dias_validos
     ]
     return build_buttons(
         sender,
@@ -466,7 +498,7 @@ def tela_escolher_horario(sender: str, srv_id: str, data_str: str) -> dict:
         sender,
         f"Serviço: *{srv['nome']}* (R$ {srv['preco']},00)\n"
         f"Data: *{data_label}*\n"
-        f"Toque no botão abaixo para escolher seu horário (ou digite, ex: 14h):{aviso_extra}",
+        f"Toque no botão abaixo para escolher seu horário (ou digite, ex: 10h):{aviso_extra}",
         "Ver horários",
         "Horários disponíveis",
         linhas,
@@ -581,7 +613,9 @@ def processar_mensagem(sender: str, raw_input: str) -> tuple[dict, dict | None]:
     # 5. Escolha da data
     if session["step"] == "escolhendo_data":
         srv_id = session.get("servico_id", "srv_corte")
-        data_escolhida = interpretar_data(user_input)
+        data_escolhida, erro_data = interpretar_data(user_input)
+        if erro_data:
+            return build_text(sender, erro_data), None
         if not data_escolhida:
             return build_text(
                 sender,
